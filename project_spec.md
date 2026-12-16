@@ -1,130 +1,32 @@
-# x.com Zen Mode — Project Spec
+# x.com Zen Mode: Spec (v2)
 
-## Overview
+## Problem
 
-A Chrome extension that hides video elements on X (Twitter) and replaces them with a quiet placeholder. Designed for intentional use of X without short-form video distraction.
+People open X to see what a few people said, and lose half an hour to autoplay, the algorithm and a feed with no
+bottom. Blockers usually fail because wanting one video means turning the whole thing off, and it stays off.
 
----
+## Promise
 
-## Product Requirements
+Install it and X is quiet. There is nothing to set up, and never a reason to turn it off.
 
-### Core Toggle Behavior
+## Behaviour
 
-- **Blocking ON**
-  - All `<video>` elements on x.com are hidden
-  - Layout space is preserved — tweet structure remains intact
-  - A `[video]` label appears in the blank space (small, muted gray text)
-  - Placeholder is not clickable — no per-video reveal
-  - MutationObserver catches videos injected by X's React renderer and hides them immediately
+| Feature | On |
+|---|---|
+| Quiet videos | Videos and GIFs in posts collapse to a 44px "Play video" line. In carousels and full-screen views they keep their size. One click plays that one. Media you are posting is untouched. |
+| Following only | Home switches to Following and hides For you. If X won't switch after 4 tries, For you comes back. |
+| No clutter | Hides promoted posts, trends, suggested follows and Premium upsells. Keeps search and its filters. |
+| Home has an end | Home stops after 50 rows with "Show 50 more". Resting at the top for a second starts a new sitting at 50. |
 
-- **Blocking OFF**
-  - Videos restore to default X behavior
-  - No autoplay triggered on restore — videos return to whatever state X left them in
+- **Master switch:** toolbar popup or `Alt+V`. Applies to every open X tab at once, with no reload.
+- **Scope:** All of X, or Home only.
+- **Defaults:** everything on, all of X. Choices sync with the Chrome profile and survive updates.
 
-### Scope Setting
+## Changed from v1
 
-| Option | Behavior |
-|--------|----------|
-| Everywhere | Blocking applies on all x.com pages |
-| Home only | Blocking applies only when `window.location.pathname === '/home'` |
+- Per-video play was out of scope in v1. It is now the core of the product, because it removes the reason to switch off.
+- Videos no longer reserve their full height. An empty box is still a distraction.
 
-- Default on install: **Everywhere**
-- Since X is a SPA, the content script intercepts `pushState` and `popstate` to re-evaluate scope on client-side navigation without a page reload
+## Out of scope
 
-### Keyboard Shortcut
-
-- Default: `Alt+V`
-- Defined in `manifest.json` via the Chrome commands API
-- Remappable by the user at `chrome://extensions/shortcuts`
-- Toggles blocking state directly — same effect as the popup toggle
-- Works on any x.com tab with the content script loaded
-
-### Popup UI
-
-Two elements only:
-
-1. **Toggle** — on/off, labeled "Blocking videos" (on) / "Videos visible" (off)
-2. **Scope selector** — "Everywhere" / "Home only" (segmented control or radio)
-
-State updates immediately on interaction. No counters or extra UI.
-
-### Toolbar Icon
-
-- **Blocking ON**: full color icon (`icon-active.png`)
-- **Blocking OFF**: grayed out / desaturated icon (`icon-inactive.png`)
-- Updates on every state change — popup toggle, keyboard shortcut, or any other trigger
-
-### State & Storage
-
-- Stored in `chrome.storage.sync` — persists across sessions, syncs across devices
-- Two keys:
-  - `blockingEnabled` (boolean)
-  - `scope` ("everywhere" | "home")
-- Defaults written on install: `{ blockingEnabled: true, scope: "everywhere" }`
-
----
-
-## Technical Requirements
-
-### Manifest (manifest.json)
-
-- Manifest V3
-- Permissions: `storage`
-- Host permissions: `*://*.x.com/*`, `*://*.twitter.com/*`
-- Commands API entry for `Alt+V` shortcut
-- Content script registered for x.com and twitter.com
-- Popup registered as browser action
-
-### Content Script (content.js)
-
-- Injects CSS to hide video elements when blocking is active
-- Uses `MutationObserver` to catch dynamically injected `<video>` elements (X's React renderer continuously injects DOM nodes)
-- Hooks into `history.pushState` and listens for `popstate` to detect SPA navigation and re-evaluate scope without a page reload
-- Listens for messages from the popup and background to update state
-- Renders `[video]` placeholder text in hidden video space (non-interactive, muted gray)
-
-### Popup (popup.html + popup.js)
-
-- Reads current state from `chrome.storage.sync` on open
-- Writes state changes to `chrome.storage.sync` on toggle/scope change
-- Sends message to active x.com content script tab to apply changes immediately (no reload required)
-- Updates toolbar icon via `chrome.action.setIcon`
-
-### Icons
-
-- `icon-active.png` — full color, used when blocking is ON
-- `icon-inactive.png` — grayscale/desaturated, used when blocking is OFF
-- Multiple sizes as needed by Chrome (16, 32, 48, 128px)
-
-### Permissions
-
-| Permission | Reason |
-|------------|--------|
-| `storage` | Persist toggle state and scope preference |
-| `host_permissions: x.com, twitter.com` | Inject content script, enable keyboard shortcut on those pages |
-
-No network requests. No data collection.
-
----
-
-## File Structure
-
-```
-x.com-zen-mode/
-├── manifest.json       # Extension config, permissions, keyboard shortcut
-├── content.js          # CSS injection, MutationObserver, SPA nav hook, message listener
-├── popup.html          # Toggle + scope selector UI
-├── popup.js            # Storage reads/writes, messaging, icon updates
-├── icon-active.png     # Toolbar icon — blocking ON (color)
-└── icon-inactive.png   # Toolbar icon — blocking OFF (grayscale)
-```
-
----
-
-## Out of Scope (v1)
-
-- Per-video reveal on click
-- Whitelist/blacklist specific accounts
-- Blocking other media types (GIFs, images)
-- Firefox / Safari support
-- Analytics or telemetry
+Statistics, streaks, timers, accounts, per-account rules, themes, Firefox and Safari.

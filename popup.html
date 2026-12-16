@@ -2,111 +2,78 @@
 <html lang="en">
 <head>
   <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>x.com Zen Mode</title>
+  <title>Zen Mode</title>
   <style>
-    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
-
-    body {
-      font-family: system-ui, -apple-system, sans-serif;
-      font-size: 14px;
-      width: 240px;
-      padding: 16px;
-      background: #fff;
-      color: #0f1419;
+    :root {
+      color-scheme: light dark;
+      --bg: light-dark(#fff, #000);
+      --text: light-dark(#0f1419, #e7e9ea);
+      --muted: light-dark(#536471, #71767b);
+      --line: light-dark(#eff3f4, #2f3336);
+      --off: light-dark(#cfd9de, #3e4144);
+      --accent: #1d9bf0;
     }
+    * { box-sizing: border-box; margin: 0; }
+    body { width: 288px; background: var(--bg); color: var(--text); font: 14px/1.35 system-ui, sans-serif; }
 
-    @media (prefers-color-scheme: dark) {
-      body { background: #15202b; color: #f7f9f9; }
-      .scope-btn { background: #253341; border-color: #38444d; color: #8b98a5; }
-      .scope-btn.active { background: #1d9bf0; border-color: #1d9bf0; color: #fff; }
+    label { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 9px 16px; cursor: pointer; }
+    label span { display: block; }
+    small { display: block; color: var(--muted); font-size: 12px; }
+    .master { padding: 16px; border-bottom: 1px solid var(--line); }
+    .master b { font-size: 17px; }
+
+    fieldset { border: 0; padding: 7px 0; min-width: 0; transition: opacity 0.15s; }
+    fieldset:disabled { opacity: 0.4; }
+    fieldset:disabled label { cursor: default; }
+
+    input[type="checkbox"] {
+      appearance: none; flex: none; position: relative; width: 36px; height: 20px;
+      border-radius: 10px; background: var(--off); cursor: inherit; transition: background-color 0.15s;
     }
-
-    .row {
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
+    input[type="checkbox"]::after {
+      content: ""; position: absolute; inset: 2px auto 2px 2px; width: 16px;
+      border-radius: 50%; background: #fff; transition: transform 0.15s;
     }
+    input[type="checkbox"]:checked { background: var(--accent); }
+    input[type="checkbox"]:checked::after { transform: translateX(16px); }
+    :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 
-    .row + .row { margin-top: 14px; }
-
-    .label {
-      font-size: 13px;
-      color: inherit;
-    }
-
-    /* Toggle pill */
-    .toggle {
-      position: relative;
-      width: 40px;
-      height: 22px;
-      background: #cfd9de;
-      border: none;
-      border-radius: 11px;
-      cursor: pointer;
-      transition: background 0.2s;
-      flex-shrink: 0;
-    }
-
-    .toggle::after {
-      content: '';
-      position: absolute;
-      top: 3px;
-      left: 3px;
-      width: 16px;
-      height: 16px;
-      background: #fff;
-      border-radius: 50%;
-      transition: transform 0.2s;
-    }
-
-    .toggle.on {
-      background: #1d9bf0;
-    }
-
-    .toggle.on::after {
-      transform: translateX(18px);
-    }
-
-    /* Scope segmented control */
-    .scope-group {
-      display: flex;
-      gap: 6px;
-    }
-
-    .scope-btn {
-      flex: 1;
-      padding: 5px 0;
-      font-size: 12px;
-      font-family: inherit;
-      background: #eff3f4;
-      border: 1px solid #cfd9de;
-      border-radius: 6px;
-      color: #536471;
-      cursor: pointer;
-      transition: background 0.15s, color 0.15s;
-      text-align: center;
-    }
-
-    .scope-btn.active {
-      background: #1d9bf0;
-      border-color: #1d9bf0;
-      color: #fff;
-    }
+    .scope { display: flex; margin: 7px 16px 9px; padding: 2px; border-radius: 9px; background: var(--line); }
+    .scope label { flex: 1; justify-content: center; padding: 5px; border-radius: 7px; color: var(--muted); font-size: 12px; }
+    .scope label:has(:checked) { background: var(--bg); color: var(--text); font-weight: 600; }
+    .scope label:has(:focus-visible) { outline: 2px solid var(--accent); }
+    .scope input { position: absolute; opacity: 0; pointer-events: none; }
+    @media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
   </style>
 </head>
 <body>
-  <div class="row">
-    <span class="label" id="toggle-label">Blocking videos</span>
-    <button class="toggle on" id="toggle" aria-label="Toggle video blocking"></button>
-  </div>
-  <div class="row">
-    <span class="label">Scope</span>
-    <div class="scope-group">
-      <button class="scope-btn active" data-scope="everywhere" id="scope-everywhere">Everywhere</button>
-      <button class="scope-btn" data-scope="home" id="scope-home">Home only</button>
+  <label class="master">
+    <span><b>Zen Mode</b><small id="shortcut"></small></span>
+    <input type="checkbox" role="switch" name="blockingEnabled">
+  </label>
+  <fieldset id="options">
+    <label>
+      <span>Quiet videos<small>They wait for your click</small></span>
+      <input type="checkbox" role="switch" name="videos">
+    </label>
+    <label>
+      <span>Following only<small>No For you tab</small></span>
+      <input type="checkbox" role="switch" name="following">
+    </label>
+    <label>
+      <span>No clutter<small>No ads, trends or suggestions</small></span>
+      <input type="checkbox" role="switch" name="clean">
+    </label>
+    <label>
+      <span>Home has an end<small>A place to stop every 50 posts</small></span>
+      <input type="checkbox" role="switch" name="limit">
+    </label>
+    <div class="scope" role="radiogroup" aria-label="Where Zen Mode applies">
+      <label><input type="radio" name="scope" value="everywhere">All of X</label>
+      <label><input type="radio" name="scope" value="home">Home only</label>
     </div>
-  </div>
+  </fieldset>
+  <script src="settings.js"></script>
   <script src="popup.js"></script>
 </body>
 </html>

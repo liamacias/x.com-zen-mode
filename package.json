@@ -1,15 +1,15 @@
 {
   "name": "x-com-zen-mode",
-  "version": "1.0.0",
+  "version": "2.0.0",
   "private": true,
   "scripts": {
+    "test": "node test/run.js",
     "icons": "node scripts/generate-icons.js",
-    "package": "zip -r extension.zip manifest.json background.js content.js popup.html popup.js icon-*.png",
-    "upload": "chrome-webstore-upload upload --source extension.zip",
-    "publish": "npm run package && npm run upload"
+    "screenshots": "node test/run.js --shots store",
+    "package": "rm -f extension.zip && zip extension.zip manifest.json settings.js background.js content.js zen.css popup.html popup.js icon-*.png",
+    "publish": "npm test && npm run package && node --env-file=.env node_modules/.bin/chrome-webstore-upload --source extension.zip"
   },
   "devDependencies": {
-    "chrome-webstore-upload-cli": "^3.0.0",
-    "jimp": "^1.6.0"
+    "chrome-webstore-upload-cli": "^3.0.0"
   }
 }

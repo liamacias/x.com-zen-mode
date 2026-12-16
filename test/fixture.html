@@ -1,0 +1,197 @@
+<!DOCTYPE html>
+<!-- A stand-in for X's web app, reduced to the markup Zen Mode relies on:
+     virtualized rows, pinned tabs, players that autoplay when visible, and
+     pushState navigation from the page's own world. X serves two apps, so this
+     does too: the late-2026 rewrite, or the older one with ?older in the URL. -->
+<html lang="en" data-theme="light">
+<head>
+<meta charset="utf-8"><title>Home / X</title>
+<style>
+  * { box-sizing: border-box; }
+  :root { --x-fg-primary: #0f1419; }
+  body { margin: 0; font: 15px/20px system-ui; color: #0f1419; }
+  a { color: inherit; text-decoration: none; }
+  #app { display: flex; justify-content: center; }
+  nav { width: 230px; padding: 12px; position: sticky; top: 0; height: 100vh; display: flex; flex-direction: column; gap: 4px; font-size: 19px; }
+  nav a { padding: 12px; }
+  main { width: 600px; border-inline: 1px solid #eff3f4; min-height: 100vh; }
+  main > header { position: sticky; top: 0; z-index: 5; background: #fffe; border-bottom: 1px solid #eff3f4; }
+  [role=tablist] { display: flex; } [role=tab] { flex: 1; padding: 16px; border: 0; background: none; font: 500 15px system-ui; color: #536471; }
+  [role=tab][aria-selected=true] { color: #0f1419; font-weight: 700; box-shadow: inset 0 -4px #1d9bf0; }
+  ul { position: relative; margin: 0; padding: 0; list-style: none; }
+  li { position: absolute; inset-inline: 0; }
+  .post { display: flex; gap: 10px; padding: 12px 16px; border-bottom: 1px solid #eff3f4; }
+  .avatar { width: 40px; height: 40px; border-radius: 50%; flex: none; }
+  article { flex: 1; min-width: 0; } article header { display: flex; gap: 4px; color: #536471; } article header b { color: #0f1419; }
+  .frame { margin-top: 12px; border-radius: 16px; overflow: hidden; border: 1px solid #cfd9de; position: relative; }
+  .stage, .stage video, .stage canvas { width: 100%; height: 100%; display: block; object-fit: cover; }
+  .carousel { display: flex; gap: 8px; height: 220px; margin-top: 12px; } .carousel .frame { margin: 0; height: 220px; }
+  .quote { border: 1px solid #cfd9de; border-radius: 16px; padding: 12px; margin-top: 12px; }
+  .bar { display: flex; justify-content: space-between; margin-top: 12px; color: #536471; font-size: 13px; max-width: 420px; }
+  aside { width: 350px; padding: 8px 0 0 28px; } aside section { background: #f7f9f9; border-radius: 16px; padding: 14px 16px; margin-top: 16px; }
+  aside h2 { font-size: 20px; margin: 0 0 10px; } aside p { margin: 10px 0; } aside small { color: #536471; display: block; }
+  input { width: 100%; padding: 12px 18px; border: 0; border-radius: 99px; background: #eff3f4; font: inherit; }
+</style>
+</head>
+<body>
+<div id="app">
+  <nav>
+    <a href="/home">Home</a><a href="/explore">Explore</a><a href="/i/notifications">Notifications</a>
+    <a href="/i/premium_sign_up">Premium</a><a href="/jack">Profile</a>
+  </nav>
+  <main></main>
+  <aside><div><div>
+    <div id="search"><form role="search"><input placeholder="Search"></form></div>
+    <section id="upsell"><h2>Subscribe to Premium</h2><a href="/i/premium_sign_up">Subscribe</a></section>
+    <section id="trends"><h2>What’s happening</h2>
+      <p><small>Trending now</small><b>#OutrageOfTheDay</b><small>412K posts</small></p>
+      <p><small>Sports · Trending</small><b>Last Night’s Game</b><small>88K posts</small></p>
+      <p><small>Entertainment · Trending</small><b>Celebrity Feud</b><small>1.2M posts</small></p></section>
+    <section id="suggestions"><h2>Who to follow</h2><div data-who-to-follow><p><b>Growth Guru</b><small>@hustle247</small></p></div></section>
+  </div></div></aside>
+</div>
+<script>
+const $ = (h) => { const t = document.createElement('template'); t.innerHTML = h.trim(); return t.content.firstChild; };
+const PEOPLE = [['Ada Park','adapark','#7c9885'],['Tomás Reyes','tomasr','#c08457'],['June Okafor','juneok','#6d7fa8'],['Field Notes','fieldnotes','#a88b6d'],['Mira Chen','mirac','#9a7aa0']];
+const LINES = ['Finally finished the book everyone recommended. They were right.','New post: what I learned rewriting the same function four times.','Small thing that made my week: the library now opens at 7.','The best meeting I had today was the one that became an email.','Walked home the long way. Recommend it.','Question for the gardeners: is it too late to plant garlic?'];
+window.events = [];
+let scrolled = 0;
+
+function stage(gif) {
+  const canvas = document.createElement('canvas'); canvas.width = 320; canvas.height = 180;
+  const c = canvas.getContext('2d'); let n = 0;
+  const draw = () => { c.fillStyle = `hsl(${n++ * 3 % 360} 70% 50%)`; c.fillRect(0, 0, 320, 180); };
+  draw(); setInterval(draw, 40);
+  const v = document.createElement('video');
+  v.muted = true; v.playsInline = true; v.srcObject = canvas.captureStream(25);
+  v.poster = gif ? 'https://pbs.twimg.com/tweet_video_thumb/a?format=jpg' : 'https://pbs.twimg.com/media/a?format=jpg';
+  const s = $('<div class="stage" style="background:linear-gradient(135deg,#ff5f6d,#ffc371)"></div>'); s.append(v);
+  // X starts a player when it scrolls into view
+  new IntersectionObserver(([e]) => e.isIntersecting ? v.play().catch(() => {}) : v.pause(), { threshold: 0.5 }).observe(v);
+  return s;
+}
+function player({ gif, ratio = 16 / 9 } = {}) {
+  const frame = $(`<div class="frame" style="aspect-ratio:${ratio}"></div>`);
+  const inner = $(gif ? `<div style="aspect-ratio:${ratio}"></div>`
+    : `<div role="group" aria-label="Video" data-press-control style="aspect-ratio:${ratio}"></div>`);
+  inner.append(stage(gif)); frame.append(inner);
+  return frame;
+}
+function body(i, feed) {
+  const [name, at, color] = PEOPLE[i % 5];
+  if (i === 3) return $(`<div class="post" data-ad><div class="avatar" style="background:#222"></div><article><header><b>BrandCo</b> @brandco <a data-ad-disclosure href="/brandco">Ad</a><button data-slot="xds-menu-trigger">…</button></header>You won’t believe this deal.<div class="frame" style="aspect-ratio:2"><div style="height:100%;background:#fde047"></div></div></article></div>`);
+  if (i === 6) return $(`<div class="post"><div data-who-to-follow><b>Who to follow</b><p>@hustle247</p></div></div>`);
+  const post = $(`<div data-href="/${at}/status/${feed}${1000 + i}" class="post" id="post-${i}"><div class="avatar" style="background:${color}"></div><article><header><b>${name}</b> @${at} · <a href="/${at}/status/${feed}${1000 + i}">${i + 1}m</a></header><div>${LINES[i % 6]}</div></article></div>`);
+  const a = post.querySelector('article');
+  if (i === 1 || (i > 10 && i % 9 === 0)) a.append(player());
+  if (i === 2) a.append(player({ gif: true, ratio: 1.3 }));
+  if (i === 4) { const c = $('<div class="group/carousel"><div class="carousel"></div></div>'); const v = player({ ratio: 1 }); v.style.width = '220px';
+    c.firstChild.append($('<div class="frame photo" style="aspect-ratio:1;width:220px"><div style="aspect-ratio:1;background:#8fb8de"></div></div>'), v); a.append(c); }
+  if (i === 5) { const q = $('<div class="quote" data-slot="embedded-tweet-frame" data-href="/quoted/status/777" role="link"><article><b>Quoted</b> look at this</article></div>'); q.firstChild.append(player({ ratio: 9 / 16 })); a.append(q); }
+  a.append($('<div class="bar"><span>12</span><span>4</span><span>86</span><span>3.1K</span></div>'));
+  post.addEventListener('click', () => { events.push('open-post'); });
+  return post;
+}
+
+// Same approach as X: absolutely placed rows, measured once mounted, 0px = unmeasured (400px)
+function timeline(feed, count = 300) {
+  const box = $(`<div id="urt:${feed}"><ul></ul></div>`), ul = box.firstChild, size = new Map(), rows = new Map();
+  const h = (i) => size.get(i) || 400;
+  const ro = new ResizeObserver((es) => { for (const e of es) if (e.target.isConnected && e.target.offsetHeight) size.set(+e.target.dataset.index, e.target.offsetHeight); render(); });
+  function render() {
+    if (!box.isConnected) return;
+    const top = scrollY - 600, bottom = scrollY + innerHeight + 600; let y = 0;
+    for (let i = 0; i < count; i++) {
+      const on = y + h(i) > top && y < bottom; let li = rows.get(i);
+      if (on && !li) { li = $(`<li data-index="${i}"></li>`); li.append(body(i, feed)); rows.set(i, li); ul.append(li); size.set(i, li.offsetHeight); ro.observe(li); }
+      if (!on && li) { ro.unobserve(li); li.remove(); rows.delete(i); }
+      if (on) li.style.transform = `translateY(${y}px)`;
+      y += h(i);
+    }
+    ul.style.height = y + 'px';
+  }
+  box.render = render;
+  return box;
+}
+let current;
+addEventListener('scroll', () => current?.render());
+
+// ── The older app: data-testid everywhere, unnumbered rows, unnamed tabs ──
+const cell = (html) => { const c = $('<div data-testid="cellInnerDiv" style="position:absolute;width:100%"><div></div></div>'); c.firstChild.append($(html)); return c; };
+function olderPlayer({ gif, ratio = 16 / 9 } = {}) {
+  const photo = $(`<div class="frame" data-testid="tweetPhoto" style="position:relative"><div style="position:relative;overflow:hidden"><div class="spacer" style="padding-bottom:${100 / ratio}%"></div>
+    <div style="position:absolute;inset:0"><div data-testid="placementTracking" style="position:absolute;inset:0"><div data-testid="videoPlayer" style="position:absolute;inset:0;display:flex;flex-direction:column"></div></div></div></div></div>`);
+  photo.querySelector('[data-testid=videoPlayer]').append(stage(gif));
+  return photo;
+}
+function olderCell(i, feed) {
+  const [name, at, color] = PEOPLE[i % 5];
+  if (i === 3) return cell('<div data-testid="placementTracking" id="ad"><article>BrandCo <span>Ad</span> You won’t believe this deal.</article></div>');
+  if (i === 6) return cell('<h2 id="who">Who to follow</h2>');
+  if (i === 7) return cell('<div data-testid="UserCell" id="guru">@hustle247</div>');
+  if (i === 8) return cell('<a href="/i/connect_people" id="more">Show more</a>');
+  const c = cell(`<article id="post-${i}"><div class="post"><div class="avatar" style="background:${color}"></div><div style="flex:1;min-width:0"><b>${name}</b> <a href="/${at}/status/${feed}${1000 + i}"><time>${i + 1}m</time></a><div>${LINES[i % 6]}</div></div></div></article>`);
+  const at2 = c.querySelector('.post').lastChild;
+  if (i === 1) at2.append(olderPlayer());
+  if (i === 2) at2.append(olderPlayer({ gif: true, ratio: 1.3 }));
+  if (i === 4) { const s = $('<div data-testid="ScrollSnap-List" role="tablist" style="display:flex;height:220px"><div role="presentation" style="width:220px"></div></div>'); const p = olderPlayer({ ratio: 1 }); p.style.margin = 0; s.firstChild.append(p); at2.append(s); }
+  c.querySelector('article').addEventListener('click', () => { events.push('open-post'); });
+  return c;
+}
+function olderTimeline(feed, count = 300) {
+  const box = $('<section role="region"><h1 hidden>Timeline</h1><div><div style="position:relative"></div></div></section>'), list = box.querySelector('div > div'), size = new Map(), rows = new Map();
+  box.render = () => {
+    if (!box.isConnected) return;
+    const top = scrollY - 600, bottom = scrollY + innerHeight + 600; let y = 0;
+    for (let i = 0; i < count; i++) {
+      const h = size.get(i) ?? 200, on = y + h > top && y < bottom; let c = rows.get(i);
+      if (on && !c) { c = olderCell(i, feed); rows.set(i, c); list.append(c); }
+      if (!on && c) { c.remove(); rows.delete(i); }
+      if (on) { c.style.transform = `translateY(${y}px)`; size.set(i, c.offsetHeight); }
+      y += size.get(i) ?? 200;
+    }
+    list.style.minHeight = y + 'px';
+  };
+  setInterval(box.render, 50);
+  return box;
+}
+function olderRoute() {
+  const main = document.querySelector('main'); current = null;
+  document.querySelector('aside')?.replaceWith($(`<div data-testid="sidebarColumn" style="width:350px"><div><div id="search"><form role="search"><input placeholder="Search"></form></div>
+    <div id="other-extension">Added by another extension</div><div id="upsell"><aside><a href="/i/premium_sign_up">Subscribe</a></aside></div>
+    <div id="news"><div data-testid="news_sidebar">Today’s News</div></div><div id="trends"><section><div data-testid="trend">#OutrageOfTheDay</div></section></div></div></div>`));
+  const column = $('<div data-testid="primaryColumn"></div>'); main.replaceChildren(column);
+  if (location.pathname !== '/home') {
+    column.append($('<nav><div data-testid="ScrollSnap-List" role="tablist"><div role="presentation"><a role="tab" href="/jack" id="posts-tab" aria-selected="true">Posts</a></div><div role="presentation"><a role="tab" href="/jack/with_replies">Replies</a></div></div></nav>'),
+      $('<section><div><div><div data-testid="cellInnerDiv"><div data-testid="UserCell" id="person">Someone</div></div></div></div></section>')); return;
+  }
+  const nav = $('<nav><div data-testid="ScrollSnap-List" role="tablist"></div></nav>');
+  ['For you', 'Following', 'A list'].forEach((name) => nav.firstChild.append($(`<div role="presentation" style="flex:1"><div role="tab">${name}</div></div>`)));
+  const tabs = [...nav.querySelectorAll('[role=tab]')];
+  const show = (n) => { tabs.forEach((t, i) => t.setAttribute('aria-selected', i === n)); current?.remove(); current = olderTimeline(n + 1); column.append(current); current.render(); };
+  tabs.forEach((t, n) => t.addEventListener('click', () => setTimeout(show, 100, n)));
+  column.append(nav); show(0);
+}
+const older = location.search.includes('older');
+
+window.route = function () {
+  if (older) return olderRoute();
+  const main = document.querySelector('main'); current = null;
+  if (location.pathname !== '/home') {
+    const p = $('<div><h1>Post</h1><article></article></div>'); p.querySelector('article').append(player()); main.replaceChildren(p); return;
+  }
+  const header = $('<header data-page-header><div role="tablist"><button role="tab" data-pinned-timeline="for-you">For you</button><button role="tab" data-pinned-timeline="following">Following</button></div></header>');
+  const show = (id) => {
+    for (const t of header.querySelectorAll('[role=tab]')) t.setAttribute('aria-selected', t.dataset.pinnedTimeline === id);
+    current?.remove(); current = timeline(id === 'for-you' ? 1 : 2); main.append(current); current.render();
+  };
+  header.addEventListener('click', (e) => { const id = e.target.dataset.pinnedTimeline; if (id && !window.brokenTabs) setTimeout(show, 100, id); });
+  const composer = $('<div data-media-upload-dropzone><form id="composer" hidden></form></div>');
+  main.replaceChildren(header, composer); show('for-you');
+};
+window.go = (path) => { history.pushState({}, '', path); route(); };
+window.brokenTabs = location.search.includes('broken');
+route();
+</script>
+</body>
+</html>

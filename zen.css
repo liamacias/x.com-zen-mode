@@ -1,0 +1,140 @@
+/* Everything visual lives here, switched by tokens on <html data-zen="…">.
+ * Chrome applies this file before X paints, so nothing flashes first.
+ *
+ * We add no elements inside X's players: X hydrates server-rendered HTML, and
+ * foreign nodes there can make React throw the page away and start over. */
+
+/* ── Videos: one quiet line until you ask ────────────────────────────────────
+ * A player is (1) X's video frame, (2) its GIF frame, (3) the older X app's
+ * player, or (4) anything else content.js found wrapped around a <video>.
+ * Keep this list in step with PLAYER in content.js; a test compares them. */
+
+html[data-zen~="videos"] :is([data-press-control][style*="aspect-ratio"], [style*="aspect-ratio"]:has(> div > video), [data-testid="videoPlayer"], [data-zen-player]):not([data-zen-open], form *) {
+  display: flex !important;
+  flex-direction: row !important;
+  align-items: center;
+  justify-content: center;
+  min-height: 44px;
+  box-sizing: border-box;
+  color: #71767b;
+  background: color-mix(in srgb, currentColor 8%, transparent) !important;
+  cursor: pointer;
+  transition: background-color 0.15s;
+
+  &:hover { background: color-mix(in srgb, currentColor 16%, transparent) !important; }
+  &:focus-visible { outline: 2px solid #1d9bf0; outline-offset: -2px; }
+
+  & > * { display: none !important; }
+
+  &::before {
+    content: "▶\FE0E\2002Play video";
+    font: 500 13px/1 system-ui, sans-serif;
+  }
+  &:has(video[poster*="tweet_video_thumb"], video[src*="/tweet_video/"])::before {
+    content: "▶\FE0E\2002Play GIF";
+  }
+
+  /* In a post, give the space back. Carousels keep their shape. */
+  article &:not([class*="group/carousel"] *, [class*="group/slides"] *, [data-testid^="ScrollSnap"] *) {
+    aspect-ratio: auto !important;
+    width: 100% !important;
+    height: 44px !important;
+    justify-content: flex-start;
+    padding-inline: 16px;
+  }
+}
+
+/* The wrapper around a collapsed player. Spelled out because :has() can't nest. */
+html[data-zen~="videos"] article [style*="aspect-ratio"]:not([data-zen-open], form *, [class*="group/carousel"] *, [class*="group/slides"] *):is(
+  :has(> [data-press-control][style*="aspect-ratio"]:not([data-zen-open])),
+  :has(> [style*="aspect-ratio"]:not([data-zen-open]) > div > video)
+) {
+  aspect-ratio: auto !important;
+  width: 100% !important;
+  max-width: none !important;
+  height: auto !important;
+}
+
+/* The older app gives a player its height with a padded spacer just before it. */
+html[data-zen~="videos"] article div[style*="padding-bottom"]:has(+ div [data-testid="videoPlayer"]:not([data-zen-open])):not(:has(+ div [data-testid="tweetPhoto"]), [data-testid^="ScrollSnap"] *) {
+  height: 44px !important;
+  padding-bottom: 0 !important;
+}
+
+/* ── Following: the algorithmic tab is gone ──────────────────────────────────
+ * While content.js switches tabs, the For you posts stay hidden. */
+
+html[data-zen~="following"] {
+  & [role="tab"][data-pinned-timeline="for-you"] { display: none !important; }
+  & main:has([data-pinned-timeline="for-you"][aria-selected="true"]) [id^="urt:"] { visibility: hidden !important; }
+
+  /* The older app: unnamed tabs, For you always first */
+  & [data-testid="primaryColumn"] nav:not(section *) [role="presentation"]:first-child:has(> div[role="tab"]) { display: none !important; }
+  & [data-testid="primaryColumn"]:has(nav:not(section *) [role="presentation"]:first-child > div[role="tab"][aria-selected="true"]) section { visibility: hidden !important; }
+}
+
+/* ── Clean: no ads, trends, suggestions or Premium upsells ───────────────────
+ * Timeline rows shrink to 1px, not 0: X's virtual list treats 0 as "not yet
+ * measured" and reserves 400px instead. The sidebar keeps only what is useful,
+ * rather than chasing whatever module X adds next. Suggestions are hidden on Home
+ * only, never in lists of people you went looking for. In the older app, only X's own
+ * sidebar modules go: panels other extensions add there carry none of these hooks. */
+
+html[data-zen~="clean"] {
+  & li[data-index]:has([data-ad-disclosure], [class*="data-ad-disclosure"]),
+  & [data-testid="cellInnerDiv"]:has([data-testid="placementTracking"] > article),
+  &[data-zen~="home"] li[data-index]:is(
+    :has([data-who-to-follow]),
+    :not(:has(article)):has(a[href*="/i/premium_sign_up"])
+  ),
+  &[data-zen~="home"] [data-testid="cellInnerDiv"]:not(:has(article)):has(
+    [data-testid="UserCell"], h2, a[href^="/i/connect_people"], a[href*="/i/premium_sign_up"]
+  ) {
+    height: 1px !important;
+    min-height: 1px !important;
+    overflow: hidden !important;
+    visibility: hidden !important;
+  }
+
+  & main ~ aside > div > div > :not(:has(form[role="search"], a[href^="/search-advanced"], a[href*="/onboarding/"])),
+  & [data-testid="sidebarColumn"] div:has(form[role="search"], [data-testid="searchFiltersAdvancedSearch"]) ~ div:has(aside, section, nav, [data-testid]),
+  & nav a:is([href^="/i/premium_sign_up"], [href^="/i/premium-business"], [href^="https://ads.x.com/"]),
+  & header[data-page-header] a[href^="/i/premium_sign_up"],
+  & [data-slot="xds-callout"]:has(a[href^="/i/premium_sign_up"]) {
+    display: none !important;
+  }
+}
+
+/* ── Limit: Home has an end ──────────────────────────────────────────────────
+ * content.js measures where the last row ends and sets --zen-end. */
+
+html[data-zen-end] :is(main [id^="urt:"], [data-testid="primaryColumn"] section > div:has(> div > [data-testid="cellInnerDiv"])) {
+  max-height: var(--zen-end) !important;
+  overflow: clip !important;
+}
+
+#zen-end {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  padding: 72px 24px 45vh;
+  color: #71767b;
+  font: 400 14px/1.4 system-ui, sans-serif;
+  text-align: center;
+
+  & strong { color: var(--x-fg-primary, inherit); font-size: 17px; font-weight: 600; }
+
+  & button {
+    margin-top: 14px;
+    padding: 8px 16px;
+    border: 1px solid color-mix(in srgb, currentColor 40%, transparent);
+    border-radius: 999px;
+    background: none;
+    color: inherit;
+    font: inherit;
+    cursor: pointer;
+  }
+  & button:hover { background: color-mix(in srgb, currentColor 10%, transparent); }
+  & button:focus-visible { outline: 2px solid #1d9bf0; outline-offset: 2px; }
+}

@@ -1,47 +1,43 @@
-// Generates icon-active-{16,32,48,128}.png and icon-inactive-{16,32,48,128}.png
-// Uses jimp (pure JS, no native dependencies)
+// Draws icon-{active,inactive}-{16,32,48,128}.png: an ensō, the open zen circle.
+// Uses the installed Chrome's canvas, so there is nothing to install.
 
-const { Jimp } = require('jimp');
+const fs = require('fs');
 const path = require('path');
+const { launch } = require('../test/chrome');
 
-const OUT_DIR = path.join(__dirname, '..');
+const COLORS = { active: '#1d9bf0', inactive: '#8b98a5' };
 const SIZES = [16, 32, 48, 128];
 
-const ICONS = [
-  { name: 'active', color: 0x1d9bf0ff },   // X blue
-  { name: 'inactive', color: 0x8b98a5ff }, // muted gray
-];
+const draw = (size, color) => `(() => {
+  const canvas = new OffscreenCanvas(${size}, ${size});
+  const c = canvas.getContext('2d');
+  c.scale(${size} / 128, ${size} / 128);
+  c.strokeStyle = '${color}';
+  c.lineCap = 'round';
+  // One turn of the brush, thinning towards the end
+  const steps = 160, start = -0.95, sweep = 5.5;
+  for (let i = 0; i < steps; i++) {
+    const t = i / steps;
+    c.lineWidth = 24 - 12 * t ** 2;
+    c.beginPath();
+    c.arc(64, 64, 48, start + sweep * t, start + sweep * (t + 1.2 / steps));
+    c.stroke();
+  }
+  return canvas.convertToBlob().then((blob) => blob.arrayBuffer())
+    .then((buffer) => btoa(String.fromCharCode(...new Uint8Array(buffer))));
+})()`;
 
-async function drawCircle(image, size, color) {
-  const cx = size / 2;
-  const cy = size / 2;
-  const r = size / 2 - 1;
-
-  for (let y = 0; y < size; y++) {
-    for (let x = 0; x < size; x++) {
-      const dx = x - cx;
-      const dy = y - cy;
-      if (dx * dx + dy * dy <= r * r) {
-        image.setPixelColor(color, x, y);
+(async () => {
+  const chrome = await launch();
+  try {
+    const page = await chrome.open();
+    for (const [name, color] of Object.entries(COLORS)) {
+      for (const size of SIZES) {
+        const png = Buffer.from(await page.evaluate(draw(size, color)), 'base64');
+        fs.writeFileSync(path.join(__dirname, '..', `icon-${name}-${size}.png`), png);
       }
     }
+  } finally {
+    await chrome.close();
   }
-}
-
-async function main() {
-  for (const { name, color } of ICONS) {
-    for (const size of SIZES) {
-      const image = new Jimp({ width: size, height: size, color: 0x00000000 });
-      await drawCircle(image, size, color);
-      const outPath = path.join(OUT_DIR, `icon-${name}-${size}.png`);
-      await image.write(outPath);
-      console.log(`  wrote ${path.basename(outPath)}`);
-    }
-  }
-  console.log('Done.');
-}
-
-main().catch((err) => {
-  console.error(err);
-  process.exit(1);
-});
+})();

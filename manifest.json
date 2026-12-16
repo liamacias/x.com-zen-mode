@@ -1,9 +1,10 @@
 {
   "manifest_version": 3,
   "name": "x.com Zen Mode",
-  "version": "1.0.0",
-  "description": "Hide videos on X for intentional browsing.",
-  "permissions": ["storage"],
+  "version": "2.0.0",
+  "description": "X, but quiet. Videos wait for your click, Home shows who you follow, ads and trends are gone, and the feed has an end.",
+  "minimum_chrome_version": "123",
+  "permissions": ["storage", "scripting"],
   "host_permissions": ["*://*.x.com/*", "*://*.twitter.com/*"],
   "background": {
     "service_worker": "background.js"
@@ -23,16 +24,16 @@
   "commands": {
     "toggle-blocking": {
       "suggested_key": {
-        "default": "Alt+V",
-        "mac": "Option+V"
+        "default": "Alt+V"
       },
-      "description": "Toggle video blocking"
+      "description": "Turn Zen Mode on or off"
     }
   },
   "content_scripts": [
     {
       "matches": ["*://*.x.com/*", "*://*.twitter.com/*"],
-      "js": ["content.js"],
+      "css": ["zen.css"],
+      "js": ["settings.js", "content.js"],
       "run_at": "document_start"
     }
   ]

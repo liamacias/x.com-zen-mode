@@ -1,33 +1,32 @@
-// Write defaults on install
-chrome.runtime.onInstalled.addListener(() => {
-  chrome.storage.sync.set({ blockingEnabled: true, scope: 'everywhere' });
-});
+importScripts('settings.js');
 
-// Keyboard shortcut handler
+const X_TABS = ['*://*.x.com/*', '*://*.twitter.com/*'];
+
+async function updateIcon() {
+  const { blockingEnabled } = await chrome.storage.sync.get(DEFAULTS);
+  const name = blockingEnabled ? 'active' : 'inactive';
+  await chrome.action.setIcon({
+    path: { 16: `icon-${name}-16.png`, 32: `icon-${name}-32.png` },
+  });
+}
+
+chrome.storage.onChanged.addListener(updateIcon);
+chrome.runtime.onStartup.addListener(updateIcon); // Chrome forgets the icon on restart
+
 chrome.commands.onCommand.addListener(async (command) => {
   if (command !== 'toggle-blocking') return;
-
-  const { blockingEnabled } = await chrome.storage.sync.get('blockingEnabled');
+  const { blockingEnabled } = await chrome.storage.sync.get(DEFAULTS);
   await chrome.storage.sync.set({ blockingEnabled: !blockingEnabled });
-  // Icon update is handled by storage.onChanged below
-
-  const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
-  if (!tab?.id) return;
-  try {
-    await chrome.tabs.sendMessage(tab.id, { type: 'stateChanged' });
-  } catch (_) {
-    // Content script not present on this tab — ignore
-  }
 });
 
-// Single source of truth for toolbar icon — reacts to all storage changes
-chrome.storage.onChanged.addListener((changes) => {
-  if (changes.blockingEnabled === undefined) return;
-  const on = changes.blockingEnabled.newValue;
-  chrome.action.setIcon({
-    path: {
-      '16': on ? 'icon-active-16.png' : 'icon-inactive-16.png',
-      '32': on ? 'icon-active-32.png' : 'icon-inactive-32.png'
-    }
-  });
+chrome.runtime.onInstalled.addListener(async ({ reason }) => {
+  updateIcon();
+  if (reason !== 'install') return;
+  // Work in the X tabs that are already open, with no reload.
+  for (const { id } of await chrome.tabs.query({ url: X_TABS })) {
+    const target = { tabId: id };
+    chrome.scripting.insertCSS({ target, files: ['zen.css'] })
+      .then(() => chrome.scripting.executeScript({ target, files: ['settings.js', 'content.js'] }))
+      .catch(() => {}); // discarded or error page; it will load normally later
+  }
 });
