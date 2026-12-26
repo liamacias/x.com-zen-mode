@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "x.com Zen Mode",
-  "version": "2.0.0",
+  "version": "2.1.0",
   "description": "X, but quiet. Videos wait for your click, Home shows who you follow, ads and trends are gone, and the feed has an end.",
   "minimum_chrome_version": "123",
   "permissions": ["storage", "scripting"],

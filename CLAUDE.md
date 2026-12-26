@@ -15,14 +15,14 @@ Commands are in README.md. After changing a file, reload the extension at `chrom
 
 ## How it works
 
-- `settings.js`: the defaults, shared by every context. Always read with `storage.sync.get(DEFAULTS)`. Never write
-  defaults on install; v1 did, and wiped people's choices on every update.
+- `settings.js`: the defaults, plus `ZenSettings.get()` and `.set()`. Use only those. Local storage wins and sync is a
+  copy, so nothing remote can undo a choice. Never write defaults on install; v1 did, and wiped choices on every update.
 - `content.js`: works out which features apply here and writes them to `<html data-zen="home videos following clean limit">`
   (`home` is there only on Home).
   Also plays clicked videos, switches to Following, and measures where the feed ends.
 - `zen.css`: everything visual, keyed on those tokens. Chrome applies it before X paints.
-- `background.js`: icon, shortcut, and starting up in X tabs that were open before install.
-- `popup.html` / `popup.js`: inputs bound to storage by `name`.
+- `background.js`: icon, shortcut, and starting up in X tabs that were already open after an install or update.
+- `popup.html` / `popup.js`: inputs bound to storage by `name`, and a notice when a switch can't work in this tab.
 
 Storage is the only channel. Nothing sends messages; every context listens to `storage.onChanged`, so all tabs agree.
 
@@ -38,10 +38,19 @@ Storage is the only channel. Nothing sends messages; every context listens to `s
 - **`:has()` can't nest inside `:has()`,** even within `:is()`. The inner branch is silently dropped.
 - **The player selector exists twice,** in `zen.css` and as `PLAYER` in `content.js`. A test compares them.
 
+- **X's tabs ignore clicks for up to 10 seconds on a slow first load.** 2.0 gave up after 4 and stayed on For you. Keep
+  trying, but show the feed after 3 seconds.
+- **X's startup can wipe attributes off `<html>`,** including `data-zen`. The observer puts it back.
+- **Animation frames stop in background tabs.** `schedule()` uses a timer there.
+- **Both scripts run again in tabs that already have them.** No top-level `const` in `settings.js` or `content.js` (it
+  throws the second time), and the new copy must stop the old one: that's the `zen-mode-takeover` event.
+- **People can hold back site access** (Chrome's "on click" setting). Then nothing runs on a normal page load. The icon
+  shows `!` and the popup offers "Always run on X".
+
 ## X's markup (December 2026)
 
 X serves **two web apps at once**. The late-2026 rewrite (Tailwind, no `data-testid`) is what signed-out visitors get.
-Many signed-in accounts still get the older one (`data-testid` everywhere). Every feature needs a hook in both.
+Signed-in accounts can get either, and get moved over without notice (`data-testid` everywhere in the older one). Every feature needs a hook in both.
 `<html data-app-version>` exists only in the rewrite.
 
 | What | Rewrite | Older app |
@@ -50,12 +59,12 @@ Many signed-in accounts still get the older one (`data-testid` everywhere). Ever
 | GIF | `[style*="aspect-ratio"]:has(> div > video)` | same as video |
 | Video height | the frame's own `aspect-ratio` | a `padding-bottom` spacer before the player |
 | Carousel | `[class*="group/carousel"]` | `[data-testid^="ScrollSnap"]` (also used by tab bars) |
-| Home tabs | `[data-pinned-timeline="for-you"]`, `"following"` * | first and second `div[role="tab"]`; other pages use `a` |
-| Timeline rows | `[id^="urt:"] > ul > li[data-index]` * | `[data-testid="cellInnerDiv"]`, unnumbered, so we count posts |
+| Home tabs | `[data-pinned-timeline="for-you"]`, `"following"` | first and second `div[role="tab"]`; other pages use `a` |
+| Timeline rows | `main ul > li[data-index]`, with the type in `data-key` (`tweet-…`, `who-to-follow-…`) | `[data-testid="cellInnerDiv"]`, unnumbered, so we count posts |
 | Ad | `[data-ad-disclosure]` * | `[data-testid="placementTracking"] > article` |
-| Suggestions | `[data-who-to-follow]` * | rows with no `article` that hold a `UserCell`, an `h2` or a `/i/connect_people` link |
-| Sidebar modules | `main ~ aside > div > div > *` | what follows the search box or search filters |
+| Suggestions | `[data-key^="who-to-follow"]`, `[data-key*="-prompt-"]` | rows with no `article` that hold a `UserCell`, an `h2` or a `/i/connect_people` link |
+| Sidebar modules | `main ~ aside > div > div >` sections, asides and navs | what follows the search box or search filters |
 
-Everything was checked on live X except the rows marked *. Those need an account that has the rewrite, and come from
-other maintained X extensions and ad-block lists. When something breaks, check the matching row first, then update
+Everything was checked on live X except the row marked *, which comes from other maintained X extensions and ad-block
+lists. When something breaks, check the matching row first, then update
 `test/fixture.html` so the tests stay honest. The fixture plays both apps: add `?older` to the URL for the older one.

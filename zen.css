@@ -62,28 +62,30 @@ html[data-zen~="videos"] article div[style*="padding-bottom"]:has(+ div [data-te
 }
 
 /* ── Following: the algorithmic tab is gone ──────────────────────────────────
- * While content.js switches tabs, the For you posts stay hidden. */
+ * While content.js switches tabs, the For you posts stay hidden, but only briefly. */
 
 html[data-zen~="following"] {
   & [role="tab"][data-pinned-timeline="for-you"] { display: none !important; }
-  & main:has([data-pinned-timeline="for-you"][aria-selected="true"]) [id^="urt:"] { visibility: hidden !important; }
+  &[data-zen~="switching"] main ul:has(> li[data-index]) { visibility: hidden !important; }
 
   /* The older app: unnamed tabs, For you always first */
   & [data-testid="primaryColumn"] nav:not(section *) [role="presentation"]:first-child:has(> div[role="tab"]) { display: none !important; }
-  & [data-testid="primaryColumn"]:has(nav:not(section *) [role="presentation"]:first-child > div[role="tab"][aria-selected="true"]) section { visibility: hidden !important; }
+  &[data-zen~="switching"] [data-testid="primaryColumn"] section { visibility: hidden !important; }
 }
 
 /* ── Clean: no ads, trends, suggestions or Premium upsells ───────────────────
  * Timeline rows shrink to 1px, not 0: X's virtual list treats 0 as "not yet
  * measured" and reserves 400px instead. The sidebar keeps only what is useful,
- * rather than chasing whatever module X adds next. Suggestions are hidden on Home
- * only, never in lists of people you went looking for. In the older app, only X's own
- * sidebar modules go: panels other extensions add there carry none of these hooks. */
+ * rather than chasing whatever module X adds next, but only X's own modules go: panels
+ * that other extensions add there are plain divs with none of these hooks. Suggestions
+ * are hidden on Home only, never in lists of people you went looking for. */
 
 html[data-zen~="clean"] {
-  & li[data-index]:has([data-ad-disclosure], [class*="data-ad-disclosure"]),
+  & li[data-index]:is([data-key^="promoted"], :has([data-ad-disclosure], [class*="data-ad-disclosure"])),
   & [data-testid="cellInnerDiv"]:has([data-testid="placementTracking"] > article),
   &[data-zen~="home"] li[data-index]:is(
+    [data-key^="who-to-follow"],
+    [data-key*="-prompt-"],
     :has([data-who-to-follow]),
     :not(:has(article)):has(a[href*="/i/premium_sign_up"])
   ),
@@ -96,7 +98,7 @@ html[data-zen~="clean"] {
     visibility: hidden !important;
   }
 
-  & main ~ aside > div > div > :not(:has(form[role="search"], a[href^="/search-advanced"], a[href*="/onboarding/"])),
+  & main ~ aside > div > div > :is(section, aside, nav, [role="complementary"], :has(> :is(section, aside, nav))):not(:has(form[role="search"], a[href^="/search-advanced"], a[href*="/onboarding/"])),
   & [data-testid="sidebarColumn"] div:has(form[role="search"], [data-testid="searchFiltersAdvancedSearch"]) ~ div:has(aside, section, nav, [data-testid]),
   & nav a:is([href^="/i/premium_sign_up"], [href^="/i/premium-business"], [href^="https://ads.x.com/"]),
   & header[data-page-header] a[href^="/i/premium_sign_up"],
@@ -108,7 +110,7 @@ html[data-zen~="clean"] {
 /* ── Limit: Home has an end ──────────────────────────────────────────────────
  * content.js measures where the last row ends and sets --zen-end. */
 
-html[data-zen-end] :is(main [id^="urt:"], [data-testid="primaryColumn"] section > div:has(> div > [data-testid="cellInnerDiv"])) {
+html[data-zen-end] :is(main ul:has(> li[data-index]), [data-testid="primaryColumn"] section > div:has(> div > [data-testid="cellInnerDiv"])) {
   max-height: var(--zen-end) !important;
   overflow: clip !important;
 }

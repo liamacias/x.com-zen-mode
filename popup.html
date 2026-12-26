@@ -43,10 +43,19 @@
     .scope label:has(:checked) { background: var(--bg); color: var(--text); font-weight: 600; }
     .scope label:has(:focus-visible) { outline: 2px solid var(--accent); }
     .scope input { position: absolute; opacity: 0; pointer-events: none; }
+    #notice { padding: 12px 16px; border-bottom: 1px solid var(--line); background: color-mix(in srgb, var(--accent) 12%, var(--bg)); font-size: 13px; }
+    #notice button { display: block; margin-top: 9px; padding: 6px 14px; border: 0; border-radius: 99px; background: var(--accent); color: #fff; font: inherit; font-weight: 600; cursor: pointer; }
+    [hidden] { display: none !important; }
+
+    /* Show the saved choices from the first frame, not switches sliding into place */
+    body:not(.ready) input { visibility: hidden; }
+    body:not(.ready) * { transition: none !important; }
+
     @media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
   </style>
 </head>
 <body>
+  <div id="notice" role="status" hidden><span id="notice-text"></span><button id="notice-button" type="button"></button></div>
   <label class="master">
     <span><b>Zen Mode</b><small id="shortcut"></small></span>
     <input type="checkbox" role="switch" name="blockingEnabled">

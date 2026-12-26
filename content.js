@@ -3,6 +3,14 @@
 // you asked for, switching to Following, and finding where the feed ends.
 
 (() => {
+  // After an install or update this runs again in tabs that already have it. The
+  // newest copy takes over; two at once would undo each other's work.
+  document.dispatchEvent(new CustomEvent('zen-mode-takeover'));
+  const stopped = new AbortController();
+  const { signal } = stopped;
+  document.addEventListener('zen-mode-takeover', () => stopped.abort(), { signal });
+  globalThis.zenModeVersion = chrome.runtime.getManifest().version; // the popup asks for this
+
   const PLAYER = ':is([data-press-control][style*="aspect-ratio"], [style*="aspect-ratio"]:has(> div > video), [data-testid="videoPlayer"], [data-zen-player]):not([data-zen-open], form *)';
   const PAGE_SIZE = 50;
 
@@ -14,8 +22,8 @@
   const FOR_YOU = homeTab('for-you', 1);
   const FOLLOWING = homeTab('following', 2);
 
-  const root = document.documentElement;
-  let settings = { ...DEFAULTS };
+  const root = () => document.documentElement; // X can replace it while starting up
+  let settings = { ...ZenSettings.DEFAULTS };
 
   const atHome = () => location.pathname === '/home';
 
@@ -92,38 +100,47 @@
     event.stopImmediatePropagation(); // otherwise X opens the post
     play(player);
   }
-  window.addEventListener('click', onActivate, true);
-  window.addEventListener('keydown', onActivate, true);
+  window.addEventListener('click', onActivate, { capture: true, signal });
+  window.addEventListener('keydown', onActivate, { capture: true, signal });
 
   // Hidden isn't enough: a covered video must not play, or be heard.
   document.addEventListener('play', ({ target }) => {
     if (target.tagName !== 'VIDEO' || !isOn('videos')) return;
     adopt(target);
     if (target.closest(PLAYER)) target.pause();
-  }, true);
+  }, { capture: true, signal });
 
   // ── Following ─────────────────────────────────────────────────────────────
 
+  // X draws its tabs well before they respond to a click: several seconds on a slow
+  // first load. So keep trying, but never leave anyone looking at an empty page.
+  const SHOW_FEED_AFTER = 3000;
+  const GIVE_UP_AFTER = 30000;
+
   let followingFailed = false;
-  let switchAttempts = 0;
-  let lastSwitch = 0;
+  let waitingSince = null;
+  let retry;
+
+  const forYouSelected = () => document.querySelector(FOR_YOU)?.getAttribute('aria-selected') === 'true';
+  const waited = () => (waitingSince === null ? 0 : Date.now() - waitingSince);
 
   function switchToFollowing() {
-    if (document.querySelector(FOR_YOU)?.getAttribute('aria-selected') !== 'true') {
-      switchAttempts = 0;
+    if (!forYouSelected()) {
+      waitingSince = null;
       return;
     }
-    if (Date.now() - lastSwitch < 1000) return;
-    // Never strand anyone on an empty page: if X won't switch, show For you.
-    if (switchAttempts === 4) {
+    waitingSince ??= Date.now();
+    if (waited() > GIVE_UP_AFTER) {
       followingFailed = true;
-      update();
-      return;
+      waitingSince = null;
+      schedule();
+    } else if (!retry) {
+      document.querySelector(FOLLOWING)?.click();
+      retry = setTimeout(() => {
+        retry = null;
+        update();
+      }, 300);
     }
-    switchAttempts++;
-    lastSwitch = Date.now();
-    document.querySelector(FOLLOWING)?.click();
-    setTimeout(update, 1100);
   }
 
   // ── Limit ─────────────────────────────────────────────────────────────────
@@ -142,23 +159,20 @@
 
   // The feed on screen: what to clip, where the end card goes, and the first row past the end.
   function findFeed() {
-    const timeline = document.querySelector('main [id^="urt:"]');
-    if (timeline) {
-      const row = [...timeline.querySelectorAll(':scope > ul > li[data-index]')]
+    // Switching tabs starts a new count
+    const tabs = [...document.querySelector(FOR_YOU)?.closest('[role="tablist"]')?.querySelectorAll('[role="tab"]') ?? []];
+    const id = tabs.findIndex((tab) => tab.getAttribute('aria-selected') === 'true');
+
+    const list = document.querySelector('main ul:has(> li[data-index])');
+    if (list) {
+      const row = [...list.querySelectorAll(':scope > li[data-index]')]
         .filter((li) => Number(li.dataset.index) >= limit)
         .sort((a, b) => a.dataset.index - b.dataset.index)[0];
-      return { id: timeline.id, clip: timeline, host: timeline.closest('main'), row };
+      return { id, clip: list, host: list.closest('main'), row };
     }
     const cells = [...document.querySelectorAll('[data-testid="primaryColumn"] section [data-testid="cellInnerDiv"]')];
     if (!cells.length) return null;
-    const host = cells[0].closest('section');
-    const tabs = [...document.querySelectorAll('[data-testid="primaryColumn"] nav:not(section *) div[role="tab"]')];
-    return {
-      id: `tab ${tabs.findIndex((tab) => tab.getAttribute('aria-selected') === 'true')}`,
-      clip: cells[0].parentElement.parentElement,
-      host,
-      cells,
-    };
+    return { id, clip: cells[0].parentElement.parentElement, host: cells[0].closest('section'), cells };
   }
 
   // The older app's rows aren't numbered, so count posts as they appear, top to bottom.
@@ -180,7 +194,7 @@
     const feed = findFeed();
     if (!feed) return;
     if (feed.id !== feedId) {
-      if (feedId) startOver();
+      if (feedId !== null) startOver();
       feedId = feed.id;
     }
     const row = feed.cells ? countPosts(feed.cells) : feed.row;
@@ -188,10 +202,10 @@
       // Rows past the end only exist while you're near it; keep the last measurement.
       const end = row.getBoundingClientRect().top - feed.clip.getBoundingClientRect().top;
       const value = `${Math.round(end)}px`;
-      if (root.style.getPropertyValue('--zen-end') !== value) root.style.setProperty('--zen-end', value);
-      root.setAttribute('data-zen-end', '');
+      if (root().style.getPropertyValue('--zen-end') !== value) root().style.setProperty('--zen-end', value);
+      root().setAttribute('data-zen-end', '');
     }
-    if (root.hasAttribute('data-zen-end') && !document.getElementById('zen-end')) feed.host.append(endCard());
+    if (root().hasAttribute('data-zen-end') && !document.getElementById('zen-end')) feed.host.append(endCard());
   }
 
   function endCard() {
@@ -215,8 +229,8 @@
   }
 
   function openFeed() {
-    root.removeAttribute('data-zen-end');
-    root.style.removeProperty('--zen-end');
+    root().removeAttribute('data-zen-end');
+    root().style.removeProperty('--zen-end');
     document.getElementById('zen-end')?.remove();
   }
 
@@ -229,14 +243,23 @@
       startOver();
       update();
     }, 1000);
-  }, { passive: true });
+  }, { passive: true, signal });
 
   // ── Keeping up with X ─────────────────────────────────────────────────────
 
   function update() {
+    if (signal.aborted) return;
+    if (!atHome()) followingFailed = false;
     const active = ['videos', 'following', 'clean', 'limit'].filter(isOn);
-    const tokens = (active.length && atHome() ? ['home', ...active] : active).join(' ');
-    if (root.getAttribute('data-zen') !== tokens) root.setAttribute('data-zen', tokens);
+    if (active.includes('following')) switchToFollowing();
+    else waitingSince = null;
+
+    const tokens = [
+      ...(active.length && atHome() ? ['home'] : []),
+      ...active,
+      ...(waitingSince !== null && waited() < SHOW_FEED_AFTER ? ['switching'] : []),
+    ].join(' ');
+    if (root().getAttribute('data-zen') !== tokens) root().setAttribute('data-zen', tokens);
 
     if (active.includes('videos')) {
       adoptUnknownPlayers();
@@ -244,7 +267,6 @@
     } else {
       document.querySelectorAll('[data-zen-label]').forEach(unlabel);
     }
-    if (active.includes('following')) switchToFollowing();
     if (active.includes('limit')) endFeed();
     else openFeed();
   }
@@ -253,25 +275,48 @@
   function schedule() {
     if (scheduled) return;
     scheduled = true;
-    requestAnimationFrame(() => {
+    const run = () => {
       scheduled = false;
       update();
-    });
+    };
+    // Chrome pauses animation frames in background tabs
+    if (document.hidden) setTimeout(run, 100);
+    else requestAnimationFrame(run);
   }
 
-  new MutationObserver(schedule).observe(document, { childList: true, subtree: true });
+  // X's startup can also strip our attribute off <html>, so watch for that too.
+  const observer = new MutationObserver(schedule);
+  observer.observe(document, { childList: true, subtree: true, attributes: true, attributeFilter: ['data-zen'] });
+
   // X navigates without reloading. Patching history.pushState can't see that from
   // an extension's isolated world; the Navigation API can.
-  window.navigation?.addEventListener('currententrychange', update);
+  window.navigation?.addEventListener('currententrychange', update, { signal });
 
-  // Every open X tab hears a change, whichever tab or device made it.
+  // Every open X tab hears a change, whichever tab made it.
   async function load() {
-    settings = await chrome.storage.sync.get(DEFAULTS);
+    if (signal.aborted || !chrome.runtime?.id) return; // an update left this copy behind
+    settings = await ZenSettings.get();
     followingFailed = false;
-    switchAttempts = 0;
+    waitingSince = null;
     update();
   }
   chrome.storage.onChanged.addListener(load);
+
+  // A tab frozen in the background misses changes; catch up when it's looked at again.
+  window.addEventListener('pageshow', ({ persisted }) => persisted && load(), { signal });
+  document.addEventListener('visibilitychange', () => {
+    if (document.hidden) return;
+    scheduled = false;
+    load();
+  }, { signal });
+
+  signal.addEventListener('abort', () => {
+    observer.disconnect();
+    clearTimeout(retry);
+    clearTimeout(restTimer);
+    openFeed();
+    if (chrome.runtime?.id) chrome.storage.onChanged.removeListener(load);
+  });
 
   update(); // quiet from the first frame, corrected a moment later
   load();

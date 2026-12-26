@@ -42,6 +42,7 @@
   <main></main>
   <aside><div><div>
     <div id="search"><form role="search"><input placeholder="Search"></form></div>
+    <div id="other-extension">Added by another extension</div>
     <section id="upsell"><h2>Subscribe to Premium</h2><a href="/i/premium_sign_up">Subscribe</a></section>
     <section id="trends"><h2>What’s happening</h2>
       <p><small>Trending now</small><b>#OutrageOfTheDay</b><small>412K posts</small></p>
@@ -80,7 +81,8 @@ function player({ gif, ratio = 16 / 9 } = {}) {
 function body(i, feed) {
   const [name, at, color] = PEOPLE[i % 5];
   if (i === 3) return $(`<div class="post" data-ad><div class="avatar" style="background:#222"></div><article><header><b>BrandCo</b> @brandco <a data-ad-disclosure href="/brandco">Ad</a><button data-slot="xds-menu-trigger">…</button></header>You won’t believe this deal.<div class="frame" style="aspect-ratio:2"><div style="height:100%;background:#fde047"></div></div></article></div>`);
-  if (i === 6) return $(`<div class="post"><div data-who-to-follow><b>Who to follow</b><p>@hustle247</p></div></div>`);
+  if (i === 6) return $('<div class="post"><div><b>Who to follow</b><p>@hustle247</p></div></div>');
+  if (i === 7) return $('<div class="post"><div>Try our new thing</div></div>');
   const post = $(`<div data-href="/${at}/status/${feed}${1000 + i}" class="post" id="post-${i}"><div class="avatar" style="background:${color}"></div><article><header><b>${name}</b> @${at} · <a href="/${at}/status/${feed}${1000 + i}">${i + 1}m</a></header><div>${LINES[i % 6]}</div></article></div>`);
   const a = post.querySelector('article');
   if (i === 1 || (i > 10 && i % 9 === 0)) a.append(player());
@@ -95,7 +97,7 @@ function body(i, feed) {
 
 // Same approach as X: absolutely placed rows, measured once mounted, 0px = unmeasured (400px)
 function timeline(feed, count = 300) {
-  const box = $(`<div id="urt:${feed}"><ul></ul></div>`), ul = box.firstChild, size = new Map(), rows = new Map();
+  const box = $('<div><ul data-virtualized></ul></div>'), ul = box.firstChild, size = new Map(), rows = new Map();
   const h = (i) => size.get(i) || 400;
   const ro = new ResizeObserver((es) => { for (const e of es) if (e.target.isConnected && e.target.offsetHeight) size.set(+e.target.dataset.index, e.target.offsetHeight); render(); });
   function render() {
@@ -103,7 +105,7 @@ function timeline(feed, count = 300) {
     const top = scrollY - 600, bottom = scrollY + innerHeight + 600; let y = 0;
     for (let i = 0; i < count; i++) {
       const on = y + h(i) > top && y < bottom; let li = rows.get(i);
-      if (on && !li) { li = $(`<li data-index="${i}"></li>`); li.append(body(i, feed)); rows.set(i, li); ul.append(li); size.set(i, li.offsetHeight); ro.observe(li); }
+      if (on && !li) { li = $(`<li data-index="${i}" data-key="${{ 6: 'who-to-follow-1', 7: 'flip-prompt-message-list-1' }[i] ?? `tweet-${i}`}"></li>`); li.append(body(i, feed)); rows.set(i, li); ul.append(li); size.set(i, li.offsetHeight); ro.observe(li); }
       if (!on && li) { ro.unobserve(li); li.remove(); rows.delete(i); }
       if (on) li.style.transform = `translateY(${y}px)`;
       y += h(i);
@@ -185,12 +187,15 @@ window.route = function () {
     for (const t of header.querySelectorAll('[role=tab]')) t.setAttribute('aria-selected', t.dataset.pinnedTimeline === id);
     current?.remove(); current = timeline(id === 'for-you' ? 1 : 2); main.append(current); current.render();
   };
-  header.addEventListener('click', (e) => { const id = e.target.dataset.pinnedTimeline; if (id && !window.brokenTabs) setTimeout(show, 100, id); });
+  header.addEventListener('click', (e) => { const id = e.target.dataset.pinnedTimeline; if (id && !window.brokenTabs && performance.now() > readyAt) setTimeout(show, 100, id); });
   const composer = $('<div data-media-upload-dropzone><form id="composer" hidden></form></div>');
   main.replaceChildren(header, composer); show('for-you');
 };
 window.go = (path) => { history.pushState({}, '', path); route(); };
 window.brokenTabs = location.search.includes('broken');
+// A slow first load: the tabs are drawn but deaf at first, and X's startup wipes <html>'s attributes
+const readyAt = location.search.includes('slow') ? 6000 : 0;
+if (readyAt) setTimeout(() => { for (const { name } of [...document.documentElement.attributes]) document.documentElement.removeAttribute(name); }, 1000);
 route();
 </script>
 </body>

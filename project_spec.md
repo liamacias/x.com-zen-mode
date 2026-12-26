@@ -14,13 +14,16 @@ Install it and X is quiet. There is nothing to set up, and never a reason to tur
 | Feature | On |
 |---|---|
 | Quiet videos | Videos and GIFs in posts collapse to a 44px "Play video" line. In carousels and full-screen views they keep their size. One click plays that one. Media you are posting is untouched. |
-| Following only | Home switches to Following and hides For you. If X won't switch after 4 tries, For you comes back. |
+| Following only | Home switches to Following and hides For you. If X is slow, the feed shows after 3 seconds and Zen Mode keeps trying for 30. Then For you comes back. |
 | No clutter | Hides promoted posts, trends, suggested follows and Premium upsells. Keeps search and its filters. |
 | Home has an end | Home stops after 50 rows with "Show 50 more". Resting at the top for a second starts a new sitting at 50. |
 
 - **Master switch:** toolbar popup or `Alt+V`. Applies to every open X tab at once, with no reload.
 - **Scope:** All of X, or Home only.
-- **Defaults:** everything on, all of X. Choices sync with the Chrome profile and survive updates.
+- **Defaults:** everything on, all of X. Choices are saved on this computer, survive updates and restarts, and are copied to
+  Chrome sync so a reinstall gets them back.
+- **Never silent:** if Chrome is blocking Zen Mode on X, or a tab needs a reload after an update, the popup says so and
+  offers one button that fixes it.
 
 ## Changed from v1
 

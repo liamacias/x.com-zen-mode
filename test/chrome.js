@@ -8,8 +8,7 @@ const path = require('path');
 
 const CHROME = process.env.CHROME_PATH || '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome';
 
-async function launch({ extension, headless = true } = {}) {
-  const profile = fs.mkdtempSync(path.join(os.tmpdir(), 'zen-test-'));
+async function launch({ extension, headless = true, profile = fs.mkdtempSync(path.join(os.tmpdir(), 'zen-test-')) } = {}) {
   const proc = spawn(CHROME, [
     headless && '--headless=new',
     '--remote-debugging-pipe',
@@ -44,7 +43,7 @@ async function launch({ extension, headless = true } = {}) {
   const send = (method, params = {}, sessionId) => new Promise((resolve, reject) => {
     const id = nextId++;
     pending.set(id, { resolve, reject, method });
-    toChrome.write(JSON.stringify({ id, method, params, sessionId }) + '\0');
+    if (toChrome.writable) toChrome.write(JSON.stringify({ id, method, params, sessionId }) + '\0');
   });
 
   const attach = async (targetId) => {
@@ -81,10 +80,11 @@ async function launch({ extension, headless = true } = {}) {
     };
   };
 
-  const open = async (url) => {
+  const open = async (url, beforeLoad) => {
     const { targetId } = await send('Target.createTarget', { url: 'about:blank' });
     const page = await attach(targetId);
     await page.call('Page.enable');
+    if (beforeLoad) await page.call('Page.addScriptToEvaluateOnNewDocument', { source: beforeLoad });
     if (url) await page.call('Page.navigate', { url });
     return page;
   };
@@ -113,11 +113,14 @@ async function launch({ extension, headless = true } = {}) {
       }
       throw new Error('Service worker did not start');
     },
-    async close() {
+    profile,
+    async close({ keepProfile = false } = {}) {
       const exited = new Promise((r) => proc.once('exit', r));
       send('Browser.close').catch(() => {});
-      await Promise.race([exited, sleep(3000).then(() => proc.kill())]);
-      fs.rmSync(profile, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
+      const timer = setTimeout(() => proc.kill('SIGKILL'), 3000);
+      await exited;
+      clearTimeout(timer);
+      if (!keepProfile) fs.rmSync(profile, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
     },
   };
 }

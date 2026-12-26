@@ -2,3 +2,4 @@ node_modules/
 .env
 extension.zip
 .claude/settings.local.json
+.DS_Store

@@ -17,6 +17,8 @@ const following = `${$('[data-pinned-timeline="following"]')}?.getAttribute('ari
 
 const tests = [];
 const test = (name, fn) => tests.push({ name, fn });
+// Launches its own Chrome. Slow, so these start first rather than being left for the end.
+const ownBrowserTest = (name, fn) => tests.unshift({ name, fn, ownBrowser: true });
 
 // Opens a page on x.com, answered by the fixture instead of the network.
 async function openX(chrome, url = 'https://x.com/home') {
@@ -27,50 +29,74 @@ async function openX(chrome, url = 'https://x.com/home') {
     responseCode: resourceType === 'Document' ? 200 : 404,
     responseHeaders: [{ name: 'content-type', value: 'text/html; charset=utf-8' }],
     body: resourceType === 'Document' ? FIXTURE.toString('base64') : '',
-  }));
+  }).catch(() => {})); // the tab may close first
   await page.call('Page.navigate', { url });
   await page.waitFor(`document.readyState === 'complete' && !!${$('main > *')}`);
   return page;
 }
 
-async function main() {
+// Each browser runs one test at a time, because settings belong to the browser.
+const BROWSERS = 4;
+
+async function startBrowser() {
   const chrome = await launch({ extension: ROOT });
   const worker = await chrome.worker();
-  const set = (values) => worker.evaluate(`chrome.storage.sync.set(${JSON.stringify(values)})`);
-  const open = (url) => openX(chrome, url);
-  const click = async (page, sel) => {
-    const [x, y] = await page.evaluate(`(() => { const e = ${$(sel)}; e.scrollIntoView({ block: 'center' }); const r = e.getBoundingClientRect(); return [r.x + r.width / 2, r.y + r.height / 2]; })()`);
-    for (const type of ['mousePressed', 'mouseReleased']) {
-      await page.call('Input.dispatchMouseEvent', { type, x, y, button: 'left', clickCount: 1 });
-    }
-  };
-  const scrollDown = async (page, until, label) => {
-    for (let i = 0; i < 200; i++) {
-      if (await page.evaluate(until)) return;
-      await page.evaluate('scrollBy(0, 600)');
-      await sleep(30);
-    }
-    throw new Error(`Scrolled a long way without reaching: ${label}`);
-  };
+  const set = (values) => worker.evaluate(`ZenSettings.set(${JSON.stringify(values)})`);
+  const reset = () => worker.evaluate('Promise.all([chrome.storage.local.clear(), chrome.storage.sync.clear()])');
+  return { chrome, worker, set, reset, open: (url) => openX(chrome, url) };
+}
 
+async function click(page, sel) {
+  const [x, y] = await page.evaluate(`(() => { const e = ${$(sel)}; e.scrollIntoView({ block: 'center' }); const r = e.getBoundingClientRect(); return [r.x + r.width / 2, r.y + r.height / 2]; })()`);
+  for (const type of ['mousePressed', 'mouseReleased']) {
+    await page.call('Input.dispatchMouseEvent', { type, x, y, button: 'left', clickCount: 1 });
+  }
+}
+
+async function scrollDown(page, until, label) {
+  for (let i = 0; i < 200; i++) {
+    if (await page.evaluate(until)) return;
+    await page.evaluate('scrollBy(0, 600)');
+    await sleep(30);
+  }
+  throw new Error(`Scrolled a long way without reaching: ${label}`);
+}
+
+async function main() {
+  const queue = [...tests];
   let failed = 0;
-  try {
-    for (const { name, fn } of tests) {
-      await worker.evaluate('chrome.storage.sync.clear()');
-      let page;
-      try {
-        await fn({ open: async (url) => (page = await open(url)), set, click, scrollDown, worker, chrome });
-        console.log(`  ✓ ${name}`);
-      } catch (error) {
-        failed++;
-        console.log(`  ✗ ${name}\n      ${error.stack.split('\n').slice(0, 4).join('\n      ')}`);
+  await Promise.all(Array.from({ length: BROWSERS }, async () => {
+    let browser; // started when first needed, so there are never more than BROWSERS at once
+    try {
+      for (let next; (next = queue.shift());) {
+        const pages = [];
+        const started = Date.now();
+        const open = async (url) => {
+          const page = await browser.open(url);
+          pages.push(page);
+          return page;
+        };
+        try {
+          if (!next.ownBrowser) {
+            browser ??= await startBrowser();
+            await browser.reset();
+          }
+          await next.fn({ ...browser, open, click, scrollDown });
+          console.log(`  ✓ ${next.name} (${((Date.now() - started) / 1000).toFixed(1)}s)`);
+        } catch (error) {
+          failed++;
+          console.log(`  ✗ ${next.name}\n      ${error.stack.split('\n').slice(0, 4).join('\n      ')}`);
+        }
+        for (const { targetId } of pages) await browser.chrome.send('Target.closeTarget', { targetId });
       }
-      if (page) await chrome.send('Target.closeTarget', { targetId: page.targetId });
+    } finally {
+      await browser?.chrome.close();
     }
-    const shots = process.argv.indexOf('--shots');
-    if (shots > 0) await screenshots({ open, set, chrome, scrollDown, worker }, path.resolve(process.argv[shots + 1]));
-  } finally {
-    await chrome.close();
+  }));
+  const shots = process.argv.indexOf('--shots');
+  if (shots > 0) {
+    const browser = await startBrowser();
+    await screenshots({ ...browser, scrollDown }, path.resolve(process.argv[shots + 1])).finally(() => browser.chrome.close());
   }
   console.log(failed ? `\n${failed} of ${tests.length} failed` : `\nAll ${tests.length} passed`);
   process.exitCode = failed ? 1 : 0;
@@ -146,19 +172,28 @@ test('if X will not switch tabs, For you comes back rather than a blank page', a
   const page = await open('https://x.com/home?broken');
   await page.waitFor(`!(${visible('#post-0')})`);
   await page.waitFor(visible('#post-0'), 'For you to reappear', 8000);
-  assert.ok(await page.evaluate(visible('[data-pinned-timeline="for-you"]')));
+});
+
+test('a slow first load still ends up on Following', async ({ open }) => {
+  const page = await open('https://x.com/home?slow');
+  await page.waitFor(visible('#post-0'), 'the feed to show while X starts up', 5000);
+  assert.ok(await page.evaluate(zen('videos')), 'back after X wiped it');
+  await page.waitFor(following, 'Following once X is ready', 8000);
+  await page.waitFor(visible('#post-0'));
 });
 
 test('ads, trends and suggestions are gone; search stays', async ({ open }) => {
   const page = await open();
   await page.waitFor(`${following} && !!${$('[data-ad-disclosure]')}`);
   assert.equal(await page.evaluate(height('li[data-index="3"]')), 1);
-  assert.equal(await page.evaluate(height('li[data-index="6"]')), 1);
+  assert.equal(await page.evaluate(height('li[data-index="6"]')), 1, 'who to follow');
+  assert.equal(await page.evaluate(height('li[data-index="7"]')), 1, 'prompt');
   for (const sel of ['#trends', '#suggestions', '#upsell', 'nav a[href="/i/premium_sign_up"]']) {
     assert.equal(await page.evaluate(visible(sel)), false, sel);
   }
   assert.ok(await page.evaluate(visible('#search input')));
-  await page.evaluate(`go('/jack/followers'); document.querySelector('main').append($('<ul><li data-index="0"><div data-who-to-follow id="person">Someone</div></li></ul>'))`);
+  assert.ok(await page.evaluate(visible('#other-extension')));
+  await page.evaluate(`go('/jack/followers'); document.querySelector('main').append($('<ul><li data-index="0" data-key="who-to-follow-9"><div id="person">Someone</div></li></ul>'))`);
   await sleep(100);
   assert.ok(await page.evaluate(visible('#person')), 'lists of people are left alone');
 });
@@ -208,7 +243,7 @@ test('the switch applies to every open tab at once and puts X back', async ({ op
 });
 
 test('v1 choices survive, and updating does not reset them', async ({ open, set, worker }) => {
-  await set({ blockingEnabled: false, scope: 'home' });
+  await worker.evaluate(`chrome.storage.sync.set({ blockingEnabled: false, scope: 'home' })`); // where v1 and 2.0 kept them
   await worker.evaluate(`chrome.runtime.onInstalled.dispatch({ reason: 'update', previousVersion: '1.0.0' })`);
   await sleep(200);
   assert.deepEqual(await worker.evaluate('chrome.storage.sync.get()'), { blockingEnabled: false, scope: 'home' });
@@ -227,7 +262,9 @@ test('the popup reads and writes settings', async ({ chrome, worker }) => {
   await popup.waitFor(`${$('[name=videos]')}?.checked`);
   await popup.evaluate(`${$('[name=clean]')}.click(); ${$('[value=home]')}.click()`);
   await sleep(200);
-  assert.deepEqual(await worker.evaluate('chrome.storage.sync.get()'), { clean: false, scope: 'home' });
+  for (const area of ['local', 'sync']) {
+    assert.deepEqual(await worker.evaluate(`chrome.storage.${area}.get()`), { clean: false, scope: 'home' }, area);
+  }
   await popup.evaluate(`${$('[name=blockingEnabled]')}.click()`);
   await popup.waitFor(`${$('#options')}.disabled`);
 });
@@ -290,7 +327,81 @@ test('older app: the feed ends at 50 posts, continues, and starts over on anothe
   assert.match(await page.evaluate(`${$('#zen-end')}.textContent`), /50 posts in/);
 });
 
-test('installing quiets the X tabs you already have open', async () => {
+ownBrowserTest('choices survive a browser restart, and nothing from sync can undo them', async () => {
+  let chrome = await launch({ extension: ROOT });
+  const { profile } = chrome;
+  try {
+    let popup = await chrome.open(`chrome-extension://${chrome.extensionId}/popup.html`);
+    await popup.waitFor(`${$('body.ready')} && ${$('[name=limit]')}.checked`);
+    await popup.evaluate(`${$('[name=limit]')}.click(); ${$('[value=home]')}.click()`);
+    await sleep(300);
+    await (await chrome.worker()).evaluate('chrome.storage.sync.set({ limit: true, scope: "everywhere" })');
+    await chrome.close({ keepProfile: true });
+    chrome = await launch({ extension: ROOT, profile });
+    popup = await chrome.open(`chrome-extension://${chrome.extensionId}/popup.html`);
+    await popup.waitFor($('body.ready') + ' !== null');
+    assert.equal(await popup.evaluate(`${$('[name=limit]')}.checked`), false);
+    assert.equal(await popup.evaluate(`${$('[value=home]')}.checked`), true);
+  } finally {
+    await chrome.close();
+  }
+});
+
+ownBrowserTest('an update takes over in open tabs, and the popup still controls them', async () => {
+  const chrome = await launch({ extension: ROOT });
+  try {
+    const page = await openX(chrome);
+    await page.waitFor(following);
+    await chrome.install(ROOT); // the same as Chrome replacing the extension in place
+    await sleep(1500);
+    await (await chrome.worker()).evaluate('ZenSettings.set({ blockingEnabled: false })');
+    await page.waitFor(`document.documentElement.dataset.zen === ''`, 'the open tab to hear the switch');
+    await sleep(300);
+    assert.equal(await page.evaluate('document.documentElement.dataset.zen'), '', 'the old copy stays out of it');
+    assert.ok(await page.evaluate(visible('#trends')));
+  } finally {
+    await chrome.close();
+  }
+});
+
+ownBrowserTest('if Chrome holds back site access, the icon and popup say so and offer the fix', async () => {
+  const chrome = await launch({ extension: ROOT });
+  try {
+    const worker = await chrome.worker();
+    const extensions = await chrome.open('chrome://extensions');
+    await extensions.waitFor('!!chrome.developerPrivate');
+    await extensions.evaluate(`chrome.developerPrivate.updateExtensionConfiguration({ extensionId: '${chrome.extensionId}', hostAccess: 'ON_CLICK' })`);
+    await worker.waitFor(`chrome.action.getBadgeText({}).then((text) => text === '!')`, 'the badge');
+    const popup = await chrome.open(`chrome-extension://${chrome.extensionId}/popup.html`);
+    await popup.waitFor(visible('#notice-button'));
+    assert.match(await popup.evaluate(`${$('#notice')}.textContent`), /Always run on X/);
+    const page = await openX(chrome);
+    await sleep(500);
+    assert.equal(await page.evaluate('document.documentElement.dataset.zen ?? null'), null);
+    await extensions.evaluate(`chrome.developerPrivate.updateExtensionConfiguration({ extensionId: '${chrome.extensionId}', hostAccess: 'ON_ALL_SITES' })`);
+    await page.waitFor(following, 'Zen Mode to start in the open tab once allowed');
+    await worker.waitFor(`chrome.action.getBadgeText({}).then((text) => text === '')`, 'the badge to clear');
+  } finally {
+    await chrome.close();
+  }
+});
+
+test('the popup offers a reload when a tab has an older copy', async ({ chrome, open }) => {
+  const page = await open();
+  await page.waitFor(following);
+  const popupFor = (version) => chrome.open(`chrome-extension://${chrome.extensionId}/popup.html`, `
+    chrome.tabs.query = async () => [{ id: 1, url: 'https://x.com/home', status: 'complete' }];
+    chrome.scripting.executeScript = async () => [{ result: ${version} }];`);
+  const stale = await popupFor('undefined');
+  await stale.waitFor(visible('#notice-button'));
+  assert.equal(await stale.evaluate(`${$('#notice-button')}.textContent`), 'Reload tab');
+  const current = await popupFor('chrome.runtime.getManifest().version');
+  await current.waitFor(`!!${$('body.ready')}`);
+  await sleep(200);
+  assert.equal(await current.evaluate(visible('#notice')), false);
+});
+
+ownBrowserTest('installing quiets the X tabs you already have open', async () => {
   const fresh = await launch();
   try {
     const page = await openX(fresh);
@@ -303,13 +414,13 @@ test('installing quiets the X tabs you already have open', async () => {
   }
 });
 
-async function screenshots({ open, set, chrome, scrollDown, worker }, dir) {
+async function screenshots({ open, set, chrome, scrollDown }, dir) {
   fs.mkdirSync(dir, { recursive: true });
-  await worker.evaluate('chrome.storage.sync.clear()');
   const size = { width: 1280, height: 800, deviceScaleFactor: 1, mobile: false };
   await set({ blockingEnabled: false });
   const page = await open();
   await page.call('Emulation.setDeviceMetricsOverride', size);
+  await page.evaluate(`${$('#other-extension')}.remove()`);
   await sleep(800);
   await page.screenshot(path.join(dir, '1-before.png'));
   await set({ blockingEnabled: true });
